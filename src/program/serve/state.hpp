@@ -442,6 +442,15 @@ public:
     bool batch_round();
     /// True while active slot `b` is currently executing card-1 stage 1 in the split-pipeline worker thread.
     bool pipeline_slot_inflight(int b) const;
+    bool pipeline_inflight() const;
+    // Admission may validate a text request against its slot's pre-backed capacity before restore or cleanup
+    // needs the verifier. All other commands synchronize in dispatch as usual.
+    bool admission_before_drain{};
+    bool settle_admission() {
+        if (!admission_before_drain) return true;
+        admission_before_drain = false;
+        return drain_split_pipeline();
+    }
     /// Completes any in-flight card-1 stage-1 microbatch (accept, kept, draft, emit) before control boundaries.
     bool drain_split_pipeline();
     /// Drains and joins the background split-pipeline worker thread (shutdown / teardown).

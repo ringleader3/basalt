@@ -618,6 +618,8 @@ struct Runtime::SplitPipe {
 
 void Runtime::SplitPipeDeleter::operator()(SplitPipe* p) const { delete p; }
 
+bool Runtime::pipeline_inflight() const { return split_pipe_ && split_pipe_->has_inflight(); }
+
 bool Runtime::pipeline_slot_inflight(int b) const {
     return split_pipe_ && split_pipe_->slot_inflight(b);
 }

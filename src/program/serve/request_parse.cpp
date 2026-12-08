@@ -9,9 +9,11 @@
 namespace basalt::program::serve {
 
 Flow Request::parse() {
-    runtime_.stop_req.store(false);   // a STOP that arrived between requests is stale
-    runtime_.ram_stop.store(false);
-    runtime_.err.clear();
+    if (!runtime_.admission_before_drain) {   // a STOP is not stale while the previous window is still running
+        runtime_.stop_req.store(false);
+        runtime_.ram_stop.store(false);
+        runtime_.err.clear();
+    }
     if (!parse_begin()) { std::printf("ERR %s\n", runtime_.err.c_str()); return Flow::error; }   // (batch windows swap the draft K/V)
     geni = runtime_.line.rfind("GENI ", 0) == 0;
     if (!geni && runtime_.line.rfind("GEN ", 0) != 0) {

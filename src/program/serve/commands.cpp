@@ -184,7 +184,18 @@ Flow Runtime::dispatch() {
             if (!batch_on()) stats_peer_slots();
             return Flow::next;
         }
-        if (!drain_split_pipeline()) return Flow::error;
+        // Only a plain text BGEN for a different, empty, fully backed slot can validate its admission
+        // without touching the in-flight window. Keep images, quality scoring and cached restores on the old path.
+        if (pipeline_inflight() && !ram_stop.load() && !stop_req.load() && line.rfind("BGEN ", 0) == 0 && line.find_first_not_of(" 0123456789,@", 5) == std::string::npos) {
+            char* end = nullptr;
+            const long b = std::strtol(line.c_str() + 5, &end, 10);
+            if (end != line.c_str() + 5 && *end == ' ' && b >= 0 && b < (long) bs.size()) {
+                const BSlot& sl = bs[(size_t) b];
+                admission_before_drain = !sl.active && !sl.cached && !sl.partial && !sl.swapped && !pipeline_slot_inflight((int) b) &&
+                                         slot_session((int) b).split_prebacked_context() > 0;
+            }
+        }
+        if (!admission_before_drain && !drain_split_pipeline()) return Flow::error;
     } else {
         if (trace_state_.load() != 0) trace_reply(true);   // a TRACE taken while slots decoded, its dump not
                                                            // finished then: idle now, so wait for it here
@@ -327,6 +338,7 @@ Flow Runtime::dispatch() {
         char* e2 = nullptr;
         const long long mn = std::strtoll(e1, &e2, 10);
         if (bs.empty() || b < 0 || b >= (long) bs.size() || bs[(size_t) b].active || mn < 1 || e2 == e1) {
+            if (!settle_admission()) return Flow::error;
             drop_gent_ref(*this, e2);
             std::printf("ERR BGEN: no such free slot (%d slots) or a bad max_new\n", o.batch);
             std::fflush(stdout);

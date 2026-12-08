@@ -10,6 +10,10 @@ class QfnSession final : public basalt::model::BatchSession {
 public:
     QfnSession(QfnEngine& e, int b) : e_(e), b_(b) {}
     int slot() const { return b_; }
+    int64_t split_prebacked_context() const override {
+        return e_.stages.size() == 1 && !e_.split_same && e_.mtp_on && !e_.df_on && e_.batch_spec && e_.kv_floor <= 0 &&
+               (size_t) b_ < e_.slot_cap.size() ? e_.slot_cap[(size_t) b_] : 0;
+    }
 
     basalt::model::Result decode_window(const basalt::model::DecodeRequest& r) override;
     basalt::model::Result prefill_chunk(const basalt::model::PrefillRequest& r) override;

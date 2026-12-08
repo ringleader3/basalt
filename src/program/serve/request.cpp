@@ -9,6 +9,7 @@ Flow Request::execute() {
         ~Scope() { r.solo_out = nullptr; r.solo_busy = false; r.park_keep = -1; }
     } scope{runtime_};
     auto finish_request = [&](Flow flow) -> Flow {
+        if (!runtime_.settle_admission()) return Flow::error;   // even a refused request may release slot resources
         if (flow == Flow::next) {
             runtime_.admit_slot = -1;
             if (!leave_in_slot()) {
@@ -25,6 +26,7 @@ Flow Request::execute() {
     };
     if (const Flow flow = parse(); flow != Flow::proceed) return finish_request(flow);
     if (const Flow flow = prepare_prompt(); flow != Flow::proceed) return finish_request(flow);
+    if (!runtime_.settle_admission()) return Flow::error;   // restore and prompt reads can use shared device state
     if (const Flow flow = restore(); flow != Flow::proceed) return finish_request(flow);
     if (const Flow flow = read_prompt(); flow != Flow::proceed) return finish_request(flow);
     if (const Flow flow = decode(); flow != Flow::proceed) return finish_request(flow);

@@ -1523,6 +1523,15 @@ Flow SessionRequest::admit_room() {
     const int cap = ppl != nullptr ? max_verify_window() : max_window();
     const int64_t want = std::min<int64_t>(n + cap, runtime_.o.max_context);
     const bool batch = runtime_.admit_slot >= 0;
+    if (runtime_.admission_before_drain) {
+        if (batch && rt_.pool_waiting() == 0 && want <= rt_.slot_session(b).split_prebacked_context()) {
+            // The slot is assigned and already owns its KV on both stages. No call into the pool or the
+            // model's allocator while the preceding window is live. Restore still waits in Request::execute.
+            basalt::log::info("basalt serve", "split admission: pre-backed slot %d admitted before pipeline drain", b);
+            return Flow::proceed;
+        }
+        if (!runtime_.settle_admission()) return Flow::error;
+    }
     basalt::model::Result r;
     if (batch && rt_.pool_waiting() > 0) r = {basalt::model::Status::Refused, "running slots wait for room"};
     else r = rt_.pool_back(b, want, b != 0);
