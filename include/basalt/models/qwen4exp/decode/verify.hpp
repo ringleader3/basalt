@@ -344,6 +344,10 @@ public:
     /// not listed are not touched, so an idle slot keeps its state (a finished conversation it may continue later).
     bool run_slot_segs(const int* slots, const int* lens, int S, const int32_t* tokens, const int64_t* pos0,
                        PoolMultiFn pool, void* user, int32_t* out, std::string& err);
+    /// Run only this card's stage. The tail writes the picks. Its staged rows remain live through commit;
+    /// this entry point does not permit a second window to overwrite them.
+    bool run_slot_stage(const int* slots, const int* lens, int S, const int32_t* tokens, const int64_t* pos0,
+                        PoolMultiFn pool, void* user, int32_t* out, std::string& err);
     /// Keep the first n_keep[s] (1..lens[s]) rows of segment s: its slot's state advances by those tokens only and
     /// is exactly what a solo commit of that many leaves.
     bool commit_slots(const int* n_keep, std::string& err);
