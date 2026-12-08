@@ -419,14 +419,14 @@ private:
     // commit while it runs beside the drafts, and the slots whose next cells wait for a prompt read beside them
     basalt::model::BatchShared slot_shared{};
     using BatchRows = WindowRows<basalt::kernels::kVerifyMaxT>;
-    BatchRows window;
+    const BatchRows* verified_window = nullptr;   // the rows currently backed by the primary chain's commit scratch
     bool commit_open{};
     std::vector<uint8_t> kv_wait{};
     bool slot_windows(QfnSession* const* ss, const basalt::model::DecodeRequest* reqs, int n, std::string& e);
     bool commit_settle(std::string& e);
     /// After a batch window: the rate the staged copies reached beside the pool (the GPU's own stamps and the host planner's copy counts),
     /// a running mean that sets the bus share of both planners.
-    void measure_link();
+    void measure_link(int rows);
     double link_gbps_ = 0.0;
     int64_t link_n_ = 0;
     double bt_draft{};

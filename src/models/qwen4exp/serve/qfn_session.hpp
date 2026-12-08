@@ -103,6 +103,9 @@ private:
     friend class QfnEngine;
     QfnEngine& e_;
     const int b_;
+    // The first session owns the group's host rows; all members use that same record through draft.
+    QfnEngine::BatchRows group_rows_{};
+    QfnEngine::BatchRows* window_ = &group_rows_;
     // its segment of the last window: first row, rows, position, whether the drafts were its drafter's, the rows kept
     int r0_ = 0, rows_ = 0, kept_ = 0;
     int64_t pos0_ = 0;

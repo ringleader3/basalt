@@ -91,7 +91,7 @@ void QfnSession::batch_take(const basalt::model::BatchView& v, int i) {
 
 // the window's picks are on the host already (the verifier draws every row with the slot's sampling)
 const int32_t* QfnSession::batch_draw(const basalt::model::BatchView& v, int i, std::string&) {
-    return e_.window.picks.data() + r0_ + rows_ - v.head[i];
+    return window_->picks.data() + r0_ + rows_ - v.head[i];
 }
 
 Result QfnSession::decode_window(const basalt::model::DecodeRequest& r) {
@@ -104,8 +104,8 @@ Result QfnSession::decode_window(const basalt::model::DecodeRequest& r) {
     if (r.pos == 0 && !e_.commit_settle(err)) return {Status::Error, err};
     if (r.pos == 0 && !e_.zero_slot(b_, err)) return {Status::Error, err};
     if (!e_.slot_windows(&self, &r, 1, err)) return {Status::Error, err};
-    if (r.row_tokens != nullptr) std::copy_n(e_.window.picks.data(), r.n_tokens, r.row_tokens);
-    if (r.next_token != nullptr) *r.next_token = e_.window.picks[r.n_tokens - 1];
+    if (r.row_tokens != nullptr) std::copy_n(window_->picks.data(), r.n_tokens, r.row_tokens);
+    if (r.next_token != nullptr) *r.next_token = window_->picks[r.n_tokens - 1];
     if (r.logits != nullptr && !e_.ver.copy_logits(r.n_tokens - 1, r.logits)) return {Status::Error, "qwen4exp: the logits read failed"};
     return {};
 }
@@ -115,7 +115,7 @@ Result QfnSession::decode_window(const basalt::model::DecodeRequest& r) {
 Result QfnSession::decode_kept(basalt::model::ModelSession* const* sessions, const int* kept, int n) {
     if (static_cast<QfnSession*>(sessions[0])->solo_now()) return e_.solo_kept(kept[0]);
     QfnEngine& rt = e_;
-    if (!rt.window.accepts(n, [&](int i) {
+    if (rt.verified_window != window_ || !window_->accepts(n, [&](int i) {
             const auto& s = *static_cast<QfnSession*>(sessions[i]);
             return QfnEngine::BatchRows::Segment{s.b_, s.r0_, s.rows_, s.pos0_};
         }, kept)) return {Status::Error, "qwen4exp: kept rows do not belong to this verifier window"};
@@ -173,6 +173,8 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
     QfnSession* ss[MR] = {};
     for (int i = 0; i < count; ++i) {
         ss[i] = static_cast<QfnSession*>(peers[i]);
+        if (ss[i]->window_ != window_ || window_ != rt.verified_window)
+            return {Status::Error, "qwen4exp: drafts do not belong to the verified group"};
         if (pos[i] != ss[i]->pos0_ + ss[i]->kept_)
             return {Status::Error, "qwen4exp: drafts after a window the slot did not keep (slot " + std::to_string(ss[i]->b_) + ", asked " + std::to_string((long long) pos[i]) + ", window " + std::to_string((long long) ss[i]->pos0_) + "+" + std::to_string(ss[i]->kept_) + ", " + std::to_string(i) + " of " + std::to_string(count) + ")"};
     }
@@ -198,7 +200,7 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
             s.take_i_ = -1;
             if (ci < nfull) {
                 sb[nd] = s.b_;
-                an[nd] = anchors != nullptr ? anchors[ord[ci]] : rt.window.picks[s.r0_ + s.kept_ - 1];
+                an[nd] = anchors != nullptr ? anchors[ord[ci]] : s.window_->picks[s.r0_ + s.kept_ - 1];
                 ps[nd] = pos[ord[ci]];
                 ++nd;
                 s.since_draft_ = 0;
@@ -243,14 +245,14 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
         if (!deferred && !rt.commit_settle(err)) return {Status::Error, err};   // (deferred: the first draft_end settles it)
         return {};
     }
-    const float* Rw = rt.mtp.keep_rows(rt.ver.final_R_all(), rt.window.rows, err);
+    const float* Rw = rt.mtp.keep_rows(rt.ver.final_R_all(), window_->rows, err);
     if (Rw == nullptr) return {Status::Error, err};
     const int64_t HCN = (int64_t) rt.g.hc * rt.g.n_embd;
     for (int ci = 0; ci < count; ++ci) {
         QfnSession& s = *ss[ord[ci]];
         const float* rows = Rw + (size_t) s.r0_ * HCN;
         int32_t picks[MR] = {};
-        for (int r = 0; r < s.rows_; ++r) picks[r] = rt.window.picks[s.r0_ + r];
+        for (int r = 0; r < s.rows_; ++r) picks[r] = s.window_->picks[s.r0_ + r];
         if (anchors != nullptr && s.kept_ > 0 && s.kept_ <= MR) picks[s.kept_ - 1] = anchors[ord[ci]];
         rt.mtp.set_ple_session(rt.bslot_ss[0][(size_t) s.b_].get());
         s.n_dr_ = 0;
@@ -322,7 +324,7 @@ Result QfnSession::resample_row(int row, const float* bias, int32_t& token) {
     const std::vector<float> b(bias, bias + e_.n_vocab);
     std::string err;
     if (!e_.ver.resample_row(r0_ + row, pos0_, b, token, err)) return {Status::Error, err};
-    e_.window.picks[r0_ + row] = token;
+    window_->picks[r0_ + row] = token;
     return {};
 }
 

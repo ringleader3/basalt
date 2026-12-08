@@ -129,9 +129,11 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
     int slots[MR] = {}, lens[MR] = {};
     int64_t pos[MR] = {};
     int32_t tok[MR] = {};
-    window.count = window.rows = 0;
     int pen_h = 0;
     if (n < 1 || n > MR) { e = "a batch window of " + std::to_string(n) + " segments"; return false; }
+    auto& window = ss[0]->group_rows_;
+    verified_window = nullptr;
+    window.count = window.rows = 0;
     for (int i = 0; i < n; ++i)
         if (!df_rings(ss[i]->b_, e)) return false;
     for (int i = 0; i < n; ++i) {
@@ -147,6 +149,7 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
         }
         lens[i] = r.n_tokens;
         pos[i] = r.pos;
+        s.window_ = &window;
         s.r0_ = window.segments[i].first;
         s.rows_ = r.n_tokens;
         s.pos0_ = r.pos;
@@ -184,7 +187,8 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
         return false;
     }
     if (loan_return_.state.active()) ++loan_return_.windows;
-    measure_link();
+    verified_window = &window;
+    measure_link(R);
     bt_run += std::chrono::duration<double, std::milli>(Clock::now() - w0).count();
     ++bt_windows;
     bt_rows += R;
@@ -192,9 +196,9 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
     return true;
 }
 
-void QfnEngine::measure_link() {
+void QfnEngine::measure_link(int rows) {
     const std::vector<int32_t>& fg = drive.d.fetch_groups;
-    if (o.reproducible || fg.empty() || window.rows <= (ver.dm_rows() > 0 ? ver.dm_rows() : basalt::kernels::kVerifyDmMaxT)) return;   // only the host-planned windows copy inline
+    if (o.reproducible || fg.empty() || rows <= (ver.dm_rows() > 0 ? ver.dm_rows() : basalt::kernels::kVerifyDmMaxT)) return;   // only the host-planned windows copy inline
     std::vector<unsigned long long> st;
     if (!ver.link_stamps(st)) return;
     const auto& lay = basalt::kernels::cpu::expert_layout();
