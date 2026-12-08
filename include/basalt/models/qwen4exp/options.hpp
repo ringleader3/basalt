@@ -64,6 +64,7 @@ struct Options : CommonOptions {
     /// Opt-in: the expert cache in physical segments (CUDA virtual memory management), so the serve loop's
     /// `VRAM <reserve_mib>` command can give part of it back to other programs and take it again.  Off: one cudaMalloc.
     bool vram_elastic = false;
+    bool slot_pipe = false;   ///< --exp split_slot_pipe=1: two slot groups in flight across a two-card split
     int64_t vram_segment_mib = 512;
     /// Batched prompt processing in chunks of this many tokens (0 = the token path).
     int64_t prefill_chunk = 0;

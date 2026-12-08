@@ -261,6 +261,7 @@ private:
     static constexpr int kPenaltyWindowCap = basalt::program::serve::Runtime::kPenaltyWindowCap;
     static constexpr size_t kHistSlots = (size_t) kPenaltyWindowCap* (size_t) basalt::kernels::kVerifyMaxT;
     int32_t* d_hist{};
+    int32_t* d_hist_b{};   ///< the second verifier chain's penalty histories (slot pipeline)
     std::vector<int32_t> hist_stage{};
     int hist_dev{};
     basalt::core::Verifier ver{};
@@ -419,10 +420,17 @@ private:
     // commit while it runs beside the drafts, and the slots whose next cells wait for a prompt read beside them
     basalt::model::BatchShared slot_shared{};
     using BatchRows = WindowRows<basalt::kernels::kVerifyMaxT>;
-    const BatchRows* verified_window = nullptr;   // the rows currently backed by the primary chain's commit scratch
-    bool commit_open{};
+    const BatchRows* verified_window[2]{};   // one owner per verifier chain
+    int next_pair_lane{};
+    basalt::core::Verifier* commit_open{};
     std::vector<uint8_t> kv_wait{};
     bool slot_windows(QfnSession* const* ss, const basalt::model::DecodeRequest* reqs, int n, std::string& e);
+    /// The slot pipeline: a group's first stage on card 0 (on the chain whose last group has been taken), then its
+    /// second stage on card 1, which another group's first stage may run beside.
+    bool pair_stage0(QfnSession* const* ss, const basalt::model::DecodeRequest* reqs, int n, std::string& e);
+    bool pair_stage1(QfnSession& lead, std::string& e);
+    bool stage_history(basalt::core::Verifier& chain, const BatchRows& window,
+                       const basalt::model::DecodeRequest* reqs, std::string& e);
     bool commit_settle(std::string& e);
     /// After a batch window: the rate the staged copies reached beside the pool (the GPU's own stamps and the host planner's copy counts),
     /// a running mean that sets the bus share of both planners.
@@ -527,7 +535,7 @@ private:
     bool kv_fit(basalt::core::SessionState& s, int64_t cells, std::string& e, bool shrink = true, int64_t min_cells = -1);
     bool kv_release(basalt::core::SessionState& s, int64_t cells, std::string& e, bool regrow = true, bool to_zero = false);
     int64_t slot_cells(const basalt::core::SessionState& u, int64_t positions) const;
-    uint64_t row_hash(int t);
+    uint64_t row_hash(basalt::core::Verifier& chain, int t);
     void enc_command(const std::string& cmd);
     // ---- the solo path: a start without slots runs the verifier's solo windows (qfn_solo.cpp)
     int64_t pool_headroom() const { return bslot_ss.empty() || turns ? 0 : (int64_t) kGraphHeadroom; }   ///< device memory a pool keeps free for window graphs

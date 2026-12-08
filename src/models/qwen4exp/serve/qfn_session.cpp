@@ -84,9 +84,20 @@ bool QfnSession::batch_forward(const basalt::model::BatchView& v, std::string& e
     return e_.slot_windows(ss, v.reqs, v.n, err);
 }
 
+bool QfnSession::batch_forward_stage0(const basalt::model::BatchView& v, std::string& err) {
+    QfnSession* ss[basalt::kernels::kVerifyMaxT] = {};
+    if (v.n > basalt::kernels::kVerifyMaxT) { err = "a batch of more slots than the verifier's window"; return false; }
+    for (int i = 0; i < v.n; ++i) ss[i] = static_cast<QfnSession*>(v.ss[i]);
+    return e_.pair_stage0(ss, v.reqs, v.n, err);
+}
+
+bool QfnSession::batch_forward_stage1(const basalt::model::BatchView& v, std::string& err) {
+    return e_.pair_stage1(*static_cast<QfnSession*>(v.ss[0]), err);
+}
+
 void QfnSession::batch_take(const basalt::model::BatchView& v, int i) {
     const basalt::model::DecodeRequest& r = v.reqs[i];
-    if (r.logits != nullptr) e_.ver.copy_logits(r0_ + rows_ - 1, r.logits);
+    if (r.logits != nullptr) chain().copy_logits(r0_ + rows_ - 1, r.logits);
 }
 
 // the window's picks are on the host already (the verifier draws every row with the slot's sampling)
@@ -115,7 +126,7 @@ Result QfnSession::decode_window(const basalt::model::DecodeRequest& r) {
 Result QfnSession::decode_kept(basalt::model::ModelSession* const* sessions, const int* kept, int n) {
     if (static_cast<QfnSession*>(sessions[0])->solo_now()) return e_.solo_kept(kept[0]);
     QfnEngine& rt = e_;
-    if (rt.verified_window != window_ || !window_->accepts(n, [&](int i) {
+    if (rt.verified_window[lane_] != window_ || !window_->accepts(n, [&](int i) {
             const auto& s = *static_cast<QfnSession*>(sessions[i]);
             return QfnEngine::BatchRows::Segment{s.b_, s.r0_, s.rows_, s.pos0_};
         }, kept)) return {Status::Error, "qwen4exp: kept rows do not belong to this verifier window"};
@@ -132,7 +143,7 @@ Result QfnSession::decode_kept(basalt::model::ModelSession* const* sessions, con
         rt.bt_dr_acc += a;
         if (rt.logit_hash)
             for (int e = 0; e < kept[i]; ++e)
-                basalt::log::raw("LH %d %lld %016llx\n", s.b_, (long long) (s.pos0_ + e), (unsigned long long) rt.row_hash(s.r0_ + e));
+                basalt::log::raw("LH %d %lld %016llx\n", s.b_, (long long) (s.pos0_ + e), (unsigned long long) rt.row_hash(chain(), s.r0_ + e));
     }
     std::string err;
     if (rt.df_on) {   // the block drafter's context takes every window's kept rows, all slots in one pass
@@ -142,13 +153,14 @@ Result QfnSession::decode_kept(basalt::model::ModelSession* const* sessions, con
             const QfnSession& s = *static_cast<QfnSession*>(sessions[i]);
             sb[i] = s.b_; r0[i] = s.r0_; nn[i] = s.kept_; p0[i] = s.pos0_;
         }
-        if (!rt.dflash2.commit_window(sb, r0, nn, p0, n, rt.ver.stream(), err)) return {Status::Error, err};
+        if (!rt.dflash2.commit_window(sb, r0, nn, p0, n, chain().stream(), err)) return {Status::Error, err};
     }
     const Clock::time_point c0 = Clock::now();
+    if (!rt.commit_settle(err)) return {Status::Error, err};   // one open commit at a time, whichever chain it is on
     if (rt.batch_spec) {
-        if (!rt.ver.commit_slots_begin(nk, err)) return {Status::Error, err};
-        rt.commit_open = true;
-    } else if (!rt.ver.commit_slots(nk, err)) {
+        if (!chain().commit_slots_begin(nk, err)) return {Status::Error, err};
+        rt.commit_open = &chain();
+    } else if (!chain().commit_slots(nk, err)) {
         return {Status::Error, err};
     }
     rt.bt_commit += std::chrono::duration<double, std::milli>(Clock::now() - c0).count();
@@ -173,7 +185,7 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
     QfnSession* ss[MR] = {};
     for (int i = 0; i < count; ++i) {
         ss[i] = static_cast<QfnSession*>(peers[i]);
-        if (ss[i]->window_ != window_ || window_ != rt.verified_window)
+        if (ss[i]->window_ != window_ || window_ != rt.verified_window[lane_])
             return {Status::Error, "qwen4exp: drafts do not belong to the verified group"};
         if (pos[i] != ss[i]->pos0_ + ss[i]->kept_)
             return {Status::Error, "qwen4exp: drafts after a window the slot did not keep (slot " + std::to_string(ss[i]->b_) + ", asked " + std::to_string((long long) pos[i]) + ", window " + std::to_string((long long) ss[i]->pos0_) + "+" + std::to_string(ss[i]->kept_) + ", " + std::to_string(i) + " of " + std::to_string(count) + ")"};
@@ -245,7 +257,7 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
         if (!deferred && !rt.commit_settle(err)) return {Status::Error, err};   // (deferred: the first draft_end settles it)
         return {};
     }
-    const float* Rw = rt.mtp.keep_rows(rt.ver.final_R_all(), window_->rows, err);
+    const float* Rw = rt.mtp.keep_rows(chain().final_R_all(), window_->rows, err);
     if (Rw == nullptr) return {Status::Error, err};
     const int64_t HCN = (int64_t) rt.g.hc * rt.g.n_embd;
     for (int ci = 0; ci < count; ++ci) {
@@ -303,13 +315,13 @@ int QfnSession::own_window(const float* chance, int n) const {
 Result QfnSession::row_logprobs(int row0, int n, const int32_t* picks, int top, float* out) {
     if (solo_now()) return e_.ver.row_logprobs(row0, n, picks, top, out) ? Result{} : Result{Status::Error, "logprobs: the head logits read failed"};
     if (row0 < 0 || row0 + n > rows_) return {Status::Error, "qwen4exp: logprobs of rows outside the slot's window"};
-    if (!e_.ver.row_logprobs(r0_ + row0, n, picks, top, out)) return {Status::Error, "logprobs: the head logits read failed"};
+    if (!chain().row_logprobs(r0_ + row0, n, picks, top, out)) return {Status::Error, "logprobs: the head logits read failed"};
     return {};
 }
 
 Result QfnSession::copy_logits(int row, float* out) {
     if (solo_now()) return e_.ver.copy_logits(row, out) ? Result{} : Result{Status::Error, "qwen4exp: the logits read failed"};
-    if (row < 0 || row >= rows_ || !e_.ver.copy_logits(r0_ + row, out)) return {Status::Error, "qwen4exp: the logits read failed"};
+    if (row < 0 || row >= rows_ || !chain().copy_logits(r0_ + row, out)) return {Status::Error, "qwen4exp: the logits read failed"};
     return {};
 }
 
@@ -323,7 +335,7 @@ Result QfnSession::resample_row(int row, const float* bias, int32_t& token) {
     if (row < 0 || row >= rows_) return {Status::Error, "qwen4exp: a draw outside the slot's window"};
     const std::vector<float> b(bias, bias + e_.n_vocab);
     std::string err;
-    if (!e_.ver.resample_row(r0_ + row, pos0_, b, token, err)) return {Status::Error, err};
+    if (!chain().resample_row(r0_ + row, pos0_, b, token, err)) return {Status::Error, err};
     window_->picks[r0_ + row] = token;
     return {};
 }

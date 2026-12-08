@@ -225,7 +225,10 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
         basalt::program::log_vram_reserve("basalt generate", reserve);
         o.vram_reserve_mib = reserve.mib;
     }
-    if (pipe_want) o.vram_reserve_mib += kPairMib0;
+    // slots on a two-card split with the drafter: disjoint slot groups in flight on the two cards (a second verifier chain)
+    o.slot_pipe = multi_gpu && o.gpus.cards.size() == 2 && !o.mtp.empty() && o.serve && o.batch > 0 &&
+                  basalt::core::exp_flag("split_slot_pipe", 0) != 0;
+    if (pipe_want || o.slot_pipe) o.vram_reserve_mib += kPairMib0;
     if (const auto code = cli::resolve_model_options(o, multi_gpu)) return *code;
     if (o.serve) basalt::platform::watch_resident_ram(o.resident_cpu_experts, 0);
     if (multi_gpu) {

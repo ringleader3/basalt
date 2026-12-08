@@ -47,7 +47,7 @@ int layer_plan(Context& context) {
         if (const cudaError_t e = basalt::core::gpu_mem_info(&fb, &tb); e != cudaSuccess)
             basalt::log::warn("basalt generate", "layer split: CUDA%d free memory: %s", dev < 0 ? 0 : dev,
                          cudaGetErrorString(e));
-        const int64_t reserve = ((int64_t) o.vram_reserve_mib + split_pf_mib + (later ? kWindowMib + (pipe_want ? kPairMibLater : 0) : 0) +
+        const int64_t reserve = ((int64_t) o.vram_reserve_mib + split_pf_mib + (later ? kWindowMib + (pipe_want || o.slot_pipe ? kPairMibLater : 0) : 0) +
                                  extra_mib) << 20;
         return std::max<int64_t>((int64_t) fb - reserve, 0);
     };

@@ -41,7 +41,8 @@ int QfnEngine::init_verify() {
     d_hist = nullptr;
     hist_stage = std::vector<int32_t>(kHistSlots, -1);
     hist_dev = last_st ? last_st->dev : -1;   // with the head: the last stage's device
-    if (const basalt::core::OnDevice on_h(hist_dev); cudaMalloc(&d_hist, kHistSlots * sizeof(int32_t)) != cudaSuccess) {
+    if (const basalt::core::OnDevice on_h(hist_dev); cudaMalloc(&d_hist, kHistSlots * sizeof(int32_t)) != cudaSuccess ||
+        (o.slot_pipe && cudaMalloc(&d_hist_b, kHistSlots * sizeof(int32_t)) != cudaSuccess)) {
         basalt::log::error("basalt serve", "the penalty-history allocation failed");
         return 1;
     }
@@ -58,7 +59,7 @@ int QfnEngine::init_verify() {
 
     n_stages = split_devs.empty() ? 1 : (int) split_at.size() + 1;
     // two stages, the drafter and one conversation at a time: windows are pipelined over two chains of verifiers
-    pipe_on = pipe_want && n_stages == 2;
+    pipe_on = (pipe_want || o.slot_pipe) && n_stages == 2;
 
     if (n_stages > 1) {
         const size_t hb = (size_t) basalt::kernels::kVerifyMaxT *
@@ -148,7 +149,7 @@ int QfnEngine::init_verify() {
             }
             ver_b.set_next(&gs.ver_b, &split_drive_b);
             split_drive_b = split_drive;
-            basalt::log::info("basalt serve", "pipelined windows: on");
+            basalt::log::info("basalt serve", o.slot_pipe ? "pipelined windows: slot groups" : "pipelined windows: on");
         }
         std::string plan_s = "0-" + std::to_string(split_at[0] - 1) + " (CUDA0)";
         for (int st = 1; st < n_stages; ++st)
@@ -218,7 +219,7 @@ int QfnEngine::capture_windows() {
     }
     S = o.spec;
     S_mtp = o.mtp_max_t > 0 ? std::min(o.mtp_max_t, S) : S;   // the MTP's windows; suffixes go up to S
-    if (mtp_on && (pipe_want || S_mtp < S)) mtp.set_max_drafts((pipe_on ? basalt::core::kMtpChainMax : S_mtp) - 1);
+    if (mtp_on && (pipe_want || S_mtp < S)) mtp.set_max_drafts((pipe_want && pipe_on ? basalt::core::kMtpChainMax : S_mtp) - 1);
     if (mtp_on && !mtp.prewarm(err)) {
         basalt::log::error("basalt serve", "capturing the draft graphs failed: %s", err.c_str());
         return 1;

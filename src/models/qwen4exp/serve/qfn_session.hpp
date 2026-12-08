@@ -100,6 +100,12 @@ protected:
     }
     bool batch_forward(const basalt::model::BatchView& v, std::string& err) override;
     bool batch_captured() const override { return false; }
+    bool batch_stage0_capable() const override { return e_.pipe_on && split_prebacked_context() > 0; }
+    bool batch_forward_stage0(const basalt::model::BatchView& v, std::string& err) override;
+    bool batch_forward_stage1(const basalt::model::BatchView& v, std::string& err) override;
+    cudaStream_t batch_stream_stage1() const override { return chain().next_stage()->stream(); }
+    // MTP copies accepted residuals from the head card. Finish this before reusing the head stage.
+    bool split_pipeline_draft_on_stage1() const override { return true; }
     void batch_take(const basalt::model::BatchView& v, int i) override;
     const int32_t* batch_draw(const basalt::model::BatchView& v, int i, std::string& err) override;
 
@@ -108,6 +114,8 @@ private:
     QfnEngine& e_;
     const int b_;
     // The first session owns the group's host rows; all members use that same record through draft.
+    int lane_{};
+    basalt::core::Verifier& chain() const { return lane_ == 0 ? e_.ver : e_.ver_b; }
     QfnEngine::BatchRows group_rows_{};
     QfnEngine::BatchRows* window_ = &group_rows_;
     // its segment of the last window: first row, rows, position, whether the drafts were its drafter's, the rows kept

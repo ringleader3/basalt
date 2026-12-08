@@ -12,6 +12,7 @@ template <int Capacity> struct WindowRows {
     struct Segment { int slot, first, length; int64_t pos; };
     std::array<Segment, Capacity> segments{};
     std::array<int32_t, Capacity> picks{};
+    std::array<int32_t, Capacity> tokens{};   ///< the rows fed, kept for the later stage of a split
     int rows = 0, count = 0;
 
     bool append(int slot, int length, int64_t pos) {
