@@ -69,6 +69,15 @@ void drive_pool_split(void* user, const float* x_f, const int32_t* ids, int64_t 
     drive_pool_multi(s->base, x_f, ids, n_tok, k, out, layer);
 }
 
+void drive_pool_split_pair(void* user, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k, float* out,
+                           int64_t layer) {
+    // The stage's plan and layer select the GPU that receives the callback's results. Protect installing
+    // them as well as using the shared job table. No lock is held while a verifier waits for a layer.
+    auto& split = *static_cast<SplitDrive*>(user);
+    const std::lock_guard<std::mutex> lock(split.base->split_dispatch);
+    drive_pool_split(user, x_f, ids, n_tok, k, out, layer);
+}
+
 // The peer card gets a share `f` of the hot pairs (its gpu-share), so both cards compute routed experts every layer.  Of
 // the first `at` ranks, every pair with floor((r+1)f) > floor(rf) moves to just after that point: the primary fills past
 // them and the peer, which takes what the primary does not hold, gets them first.  Returns the pairs moved; `at` and

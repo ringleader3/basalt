@@ -118,6 +118,7 @@ private:
 };
 /// The pool's adapter plus the wall-clock it spent, so the report can say how much of the token was the CPU.
 struct Drive {
+    std::mutex split_dispatch;   ///< one host expert pool and job table for both verifier chains
     basalt::core::ExpertDispatch d;
     double cpu_ms = 0;
     int64_t calls = 0;
@@ -211,6 +212,10 @@ void drive_pool_multi(void* user, const float* x_f, const int32_t* ids, int64_t 
                       int64_t layer);
 void drive_pool_split(void* user, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k, float* out,
                       int64_t layer);
+
+// A pair of verifier chains may enter the shared expert dispatcher from different threads.
+void drive_pool_split_pair(void* user, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k, float* out,
+                           int64_t layer);
 
 // Shares the hottest profile pairs between the main and peer expert tiers.
 size_t peer_hot_share_order(std::vector<std::pair<int32_t, int32_t>>& profile, double f, size_t& at, size_t& fill);

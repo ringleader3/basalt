@@ -190,7 +190,9 @@ int QfnEngine::init_verify() {
             for (auto& u : bslot_ss[k]) ptrs.push_back(u.get());
             basalt::core::Verifier& vk = k == 0 ? ver : stages[k - 1]->ver;
             const basalt::core::OnDevice on_k(k == 0 ? 0 : stages[k - 1]->dev);
-            if (!vk.init_slots(ptrs, err)) {
+            // Both chains see the same per-slot KV. Each verifier's init_slots allocates its own segment
+            // tables and commit scratch, so staging a disjoint group cannot overwrite the first group's rows.
+            if (!vk.init_slots(ptrs, err) || (pipe_on && !stage_verb((int) k).init_slots(ptrs, err))) {
                 basalt::log::error("basalt serve", "slots, stage %zu: %s", k + 1, err.c_str());
                 return 1;
             }
@@ -201,7 +203,7 @@ int QfnEngine::init_verify() {
         if (pipe_on) split_drive_b.plan[st] = stage_verb(st).plan_sink();
     }
     // the pool the verify windows call: with a layer split, the wrapper that routes each layer to its stage
-    win_pool_fn = n_stages > 1 ? &drive_pool_split : &drive_pool_multi;
+    win_pool_fn = pipe_on ? &engine_local::drive_pool_split_pair : n_stages > 1 ? &drive_pool_split : &drive_pool_multi;
     win_pool_user = n_stages > 1 ? (void*) &split_drive : (void*) &drive;
     return 0;
 }
