@@ -1,6 +1,7 @@
 // tests/program/batch_plan_test.cpp - a round's windows over a batch's rows: each slot's rows of the cap by its drafts'
 // chances or max-min fair over its own window, and the first-fit groups that run as one batch (CPU).
 #include "program/serve/batch_plan.hpp"
+#include "program/serve/split_admission.hpp"
 #include "program/serve/prompt_window.hpp"
 #include "basalt/model/prefill_yield.hpp"
 
@@ -195,6 +196,14 @@ bool sound(const std::vector<int>& rows, const Groups& g, int cap) {
 }  // namespace
 
 int run_batch_plan_test() {
+    using basalt::program::serve::split_match_query;
+    using basalt::program::serve::split_text_request;
+    check(split_match_query("PMATCH 23") && !split_match_query("PFREE 23") && !split_match_query("PMATCH 23 extra"),
+          "only a held-prompt match query bypasses the control drain");
+    check(split_text_request("BGEN 1 48 #23") && split_text_request("BGEN 1 48 temperature=0.0 more=1 #23+4,7"),
+          "text admission recognizes server handles and resumed text");
+    check(!split_text_request("BGENI 1 48 image #23") && !split_text_request("BGEN 1 48 score=1 #23") &&
+          !split_text_request("BGEN 1 48 unknown=1 #23"), "image, quality and unknown options retain the control drain");
     prompt_windows();
     prompt_yield();
     using basalt::program::serve::batch_groups;

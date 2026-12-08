@@ -1,6 +1,7 @@
 // src/program/serve/commands.cpp - scheduling and protocol command dispatch.
 #include "state.hpp"
 #include "sleep_order.hpp"
+#include "split_admission.hpp"
 #include "trace_reply.hpp"
 #include "../cli/tokens.hpp"
 
@@ -186,7 +187,12 @@ Flow Runtime::dispatch() {
         }
         // Only a plain text BGEN for a different, empty, fully backed slot can validate its admission
         // without touching the in-flight window. Keep images, quality scoring and cached restores on the old path.
-        if (pipeline_inflight() && !ram_stop.load() && !stop_req.load() && line.rfind("BGEN ", 0) == 0 && line.find_first_not_of(" 0123456789,@", 5) == std::string::npos) {
+        const bool admission_window = pipeline_inflight() && !ram_stop.load() && !stop_req.load();
+        if (admission_window && split_match_query(line) && !bs.empty() && slot_session(0).split_prebacked_context() > 0) {
+            prompt_command(line);   // held prompt and idle-slot metadata only; active slots report no match
+            return Flow::next;
+        }
+        if (admission_window && split_text_request(line)) {
             char* end = nullptr;
             const long b = std::strtol(line.c_str() + 5, &end, 10);
             if (end != line.c_str() + 5 && *end == ' ' && b >= 0 && b < (long) bs.size()) {
