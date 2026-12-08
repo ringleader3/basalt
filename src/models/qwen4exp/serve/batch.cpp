@@ -121,7 +121,7 @@ bool QfnEngine::round_begin(int running, std::string& e) {
 }
 
 // One window of the slots' segments on the verifier: segment i is reqs[i] in slot ss[i]'s state.  The last window's
-// commit lands first; each row's pick goes to win_out.
+// commit lands first; the segments and their picks stay together through acceptance.
 bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeRequest* reqs, int n, std::string& e) {
     constexpr int MR = basalt::kernels::kVerifyMaxT;
     solo_leave(e);
@@ -129,14 +129,15 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
     int slots[MR] = {}, lens[MR] = {};
     int64_t pos[MR] = {};
     int32_t tok[MR] = {};
-    int R = 0, pen_h = 0;
+    window.count = window.rows = 0;
+    int pen_h = 0;
     if (n < 1 || n > MR) { e = "a batch window of " + std::to_string(n) + " segments"; return false; }
     for (int i = 0; i < n; ++i)
         if (!df_rings(ss[i]->b_, e)) return false;
     for (int i = 0; i < n; ++i) {
         const basalt::model::DecodeRequest& r = reqs[i];
-        if (r.n_tokens < 1 || R + r.n_tokens > MR) { e = "a batch window of more than " + std::to_string(MR) + " rows"; return false; }
         QfnSession& s = *ss[i];
+        if (!window.append(s.b_, r.n_tokens, r.pos)) { e = "batch: invalid or repeated slot segment"; return false; }
         slots[i] = s.b_;
         {   // the slot's draws: the request's sampling and its draw counter (greedy without one)
             basalt::kernels::SamplerParams sp;
@@ -146,16 +147,16 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
         }
         lens[i] = r.n_tokens;
         pos[i] = r.pos;
-        s.r0_ = R;
+        s.r0_ = window.segments[i].first;
         s.rows_ = r.n_tokens;
         s.pos0_ = r.pos;
         s.own_ = r.drawn_drafts;
-        std::copy(r.tokens, r.tokens + r.n_tokens, tok + R);
-        R += r.n_tokens;
+        std::copy(r.tokens, r.tokens + r.n_tokens, tok + s.r0_);
         if (r.history != nullptr) pen_h = std::max(pen_h, r.history_len);
     }
     // the penalty histories, one row of pen_h per window row: a segment's rows as its window gave them, -1 in front (the
     // sampler reads only a row's last penalty_last_n); a window without penalties hands the sampler no buffer
+    const int R = window.rows;
     if (pen_h > 0) {
         for (int i = 0; i < n; ++i) {
             const basalt::model::DecodeRequest& r = reqs[i];
@@ -178,13 +179,11 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
     drive.d.failed = false;
     if (!finish_loan_return(!ver.loan_cpu_misses(R), e)) return false;
     const Clock::time_point w0 = Clock::now();
-    if (!ver.run_slot_segs(slots, lens, n, tok, pos, win_pool_fn, win_pool_user, win_out, e) || drive.d.failed) {
+    if (!ver.run_slot_segs(slots, lens, n, tok, pos, win_pool_fn, win_pool_user, window.picks.data(), e) || drive.d.failed) {
         if (drive.d.failed && drive.d.fail) e = drive.d.fail;
         return false;
     }
     if (loan_return_.state.active()) ++loan_return_.windows;
-    win_rows = R;
-    win_segs = n;
     measure_link();
     bt_run += std::chrono::duration<double, std::milli>(Clock::now() - w0).count();
     ++bt_windows;
@@ -195,7 +194,7 @@ bool QfnEngine::slot_windows(QfnSession* const* ss, const basalt::model::DecodeR
 
 void QfnEngine::measure_link() {
     const std::vector<int32_t>& fg = drive.d.fetch_groups;
-    if (o.reproducible || fg.empty() || win_rows <= (ver.dm_rows() > 0 ? ver.dm_rows() : basalt::kernels::kVerifyDmMaxT)) return;   // only the host-planned windows copy inline
+    if (o.reproducible || fg.empty() || window.rows <= (ver.dm_rows() > 0 ? ver.dm_rows() : basalt::kernels::kVerifyDmMaxT)) return;   // only the host-planned windows copy inline
     std::vector<unsigned long long> st;
     if (!ver.link_stamps(st)) return;
     const auto& lay = basalt::kernels::cpu::expert_layout();

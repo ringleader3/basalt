@@ -4,6 +4,7 @@
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "../../../program/serve/state.hpp"
 #include "qfn_runtime.hpp"
+#include "window_rows.hpp"
 #include "basalt/model/adapter.hpp"
 #include "../../../program/cli/tokens.hpp"
 #include "loans.hpp"
@@ -417,9 +418,8 @@ private:
     // the batch slots' sessions (the shared rounds run them), their driver state, the last window's picks and rows, its
     // commit while it runs beside the drafts, and the slots whose next cells wait for a prompt read beside them
     basalt::model::BatchShared slot_shared{};
-    int32_t win_out[basalt::kernels::kVerifyMaxT] = {};
-    int win_rows{};
-    int win_segs{};
+    using BatchRows = WindowRows<basalt::kernels::kVerifyMaxT>;
+    BatchRows window;
     bool commit_open{};
     std::vector<uint8_t> kv_wait{};
     bool slot_windows(QfnSession* const* ss, const basalt::model::DecodeRequest* reqs, int n, std::string& e);
