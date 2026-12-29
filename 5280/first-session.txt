@@ -1,0 +1,92 @@
+PR 5fc1601a713752c040b33480d17d73684b17699f main f3f0a0d9d9c66c4a6e4624ee295224ef11b15c42
+0, NVIDIA GeForce RTX 5060 Ti, 180.00 W, 3210 MHz, 15501 MHz
+1, NVIDIA GeForce RTX 5060 Ti, 180.00 W, 3210 MHz, 15501 MHz
+
+##### parity: BUILD_TESTING=ON from a copy of each source 20:29:45
+pr gdn_chunk_parity --bench exit 0
+  T =   4096 one layer: old (l2 + recurrence + norm)    5.54 ms, new (prepare + chunks + norm)    1.54 ms  3.60x; x36 layers: 199 -> 55 ms (12.6 TFLOP/s on the state products)
+  T =  16384 one layer: old (l2 + recurrence + norm)   22.23 ms, new (prepare + chunks + norm)    6.14 ms  3.62x; x36 layers: 800 -> 221 ms (12.6 TFLOP/s on the state products)
+  T =  32768 one layer: old (l2 + recurrence + norm)   44.55 ms, new (prepare + chunks + norm)   12.29 ms  3.63x; x36 layers: 1604 -> 442 ms (12.6 TFLOP/s on the state products)
+pr bf16_chunk_test  exit 0
+attn_gate_e4m3 of BF16 q_full and BF16 rows: bitwise
+attn_gate_bf16 of FP32 and BF16 rows (row amax): bitwise
+bf16 chunk entry points ok
+pr e4m3_producers_test  exit 0
+gdn_recurrence y8: bitwise yn + quantize (sigmoid and silu gates)
+gdn_recurrence yq: bitwise y16 + i8 quantize (sigmoid and silu gates)
+e4m3 producers ok
+pr prefill_hc_up_mix_test  exit 0
+hash T=4099: two steps d0115be5936ee567, gr_up_mix d0115be5936ee567
+bench T=27798: two steps 10832.8 us (16.8 TFLOP/s, 381 GB/s); gr_up_mix 4463.3 us (40.8 TFLOP/s, 415 GB/s), x2.43
+PASSED
+pr prefill_hc_up_mix_q_test  exit 0
+gr_up_mix_q T=8192: vs CPU double: max abs 1.77e-07, max rel (floor 1e-3) 2.47e-05, |ref| max 2.4
+gr_up_mix_q T=8192: 634.2 us/call, 423 GB/s of the rows read and written
+ok
+pr qwen4exp_prefill_tap_slot_test  exit 0
+prefill_tap_slot_test: ok
+main gdn_chunk_parity --bench exit 0
+  T =   4096 one layer: old (l2 + recurrence + norm)    5.54 ms, new (prepare + chunks + norm)    1.57 ms  3.53x; x36 layers: 199 -> 57 ms (12.3 TFLOP/s on the state products)
+  T =  16384 one layer: old (l2 + recurrence + norm)   22.23 ms, new (prepare + chunks + norm)    6.23 ms  3.57x; x36 layers: 800 -> 224 ms (12.4 TFLOP/s on the state products)
+  T =  32768 one layer: old (l2 + recurrence + norm)   44.54 ms, new (prepare + chunks + norm)   12.47 ms  3.57x; x36 layers: 1604 -> 449 ms (12.4 TFLOP/s on the state products)
+main bf16_chunk_test  exit 0
+attn_gate_e4m3 of BF16 q_full and BF16 rows: bitwise
+attn_gate_bf16 of FP32 and BF16 rows (row amax): bitwise
+bf16 chunk entry points ok
+main e4m3_producers_test  exit 0
+gdn_recurrence y8: bitwise yn + quantize (sigmoid and silu gates)
+gdn_recurrence yq: bitwise y16 + i8 quantize (sigmoid and silu gates)
+e4m3 producers ok
+main prefill_hc_up_mix_test  exit 0
+hash T=4099: two steps d0115be5936ee567, gr_up_mix d0115be5936ee567
+bench T=27798: two steps 10835.5 us (16.8 TFLOP/s, 381 GB/s); gr_up_mix 4466.2 us (40.8 TFLOP/s, 414 GB/s), x2.43
+PASSED
+main prefill_hc_up_mix_q_test  exit 0
+gr_up_mix_q T=8192: vs CPU double: max abs 1.77e-07, max rel (floor 1e-3) 2.47e-05, |ref| max 2.4
+gr_up_mix_q T=8192: 633.7 us/call, 424 GB/s of the rows read and written
+ok
+main qwen4exp_prefill_tap_slot_test  exit 0
+prefill_tap_slot_test: ok
+--- gdn_chunk_parity --bench, main then pr
+  T =   4096 one layer: old (l2 + recurrence + norm)    5.54 ms, new (prepare + chunks + norm)    1.57 ms  3.53x; x36 layers: 199 -> 57 ms (12.3 TFLOP/s on the state products)
+  T =  16384 one layer: old (l2 + recurrence + norm)   22.23 ms, new (prepare + chunks + norm)    6.23 ms  3.57x; x36 layers: 800 -> 224 ms (12.4 TFLOP/s on the state products)
+  T =  32768 one layer: old (l2 + recurrence + norm)   44.54 ms, new (prepare + chunks + norm)   12.47 ms  3.57x; x36 layers: 1604 -> 449 ms (12.4 TFLOP/s on the state products)
+
+  T =   4096 one layer: old (l2 + recurrence + norm)    5.54 ms, new (prepare + chunks + norm)    1.54 ms  3.60x; x36 layers: 199 -> 55 ms (12.6 TFLOP/s on the state products)
+  T =  16384 one layer: old (l2 + recurrence + norm)   22.23 ms, new (prepare + chunks + norm)    6.14 ms  3.62x; x36 layers: 800 -> 221 ms (12.6 TFLOP/s on the state products)
+  T =  32768 one layer: old (l2 + recurrence + norm)   44.55 ms, new (prepare + chunks + norm)   12.29 ms  3.63x; x36 layers: 1604 -> 442 ms (12.6 TFLOP/s on the state products)
+
+##### ident: greedy_identity.py, main against the PR 20:37:29
+--- Qwen3.8 27B split
+ref: 192 tokens, 3 requests
+new: 192 tokens, 3 requests
+GREEDY IDENTICAL
+--- Qwen4 one card
+ref: 192 tokens, 3 requests
+new: 192 tokens, 3 requests
+GREEDY IDENTICAL
+--- Flash-Next peer
+ref: 192 tokens, 3 requests
+new: 192 tokens, 3 requests
+GREEDY IDENTICAL
+
+##### bench: ABBA, A = main, B = the PR 20:39:32
+--- q38-split: --gpu 0,1 --gpu-mode split 
+1 A exit 0 f3f0a0d9d9 None pp16384 4666.6 | pp65536 2614.2 | tg conv 84.0
+2 B exit 0 5fc1601a71 None pp16384 5251.6 | pp65536 2956.5 | tg conv 84.0
+3 B exit 0 5fc1601a71 None pp16384 5248.6 | pp65536 2953.5 | tg conv 84.0
+4 A exit 0 f3f0a0d9d9 None pp16384 4652.9 | pp65536 2609.4 | tg conv 84.0
+--- q4-one: --gpu 0 
+1 A exit 0 f3f0a0d9d9 7043 pp16384 10461.7 | pp65536 10004.1 | tg conv 234.4
+2 B exit 0 5fc1601a71 7043 pp16384 10488.1 | pp65536 10034.2 | tg conv 233.3
+3 B exit 0 5fc1601a71 7043 pp16384 10541.1 | pp65536 10026.6 | tg conv 234.3
+4 A exit 0 f3f0a0d9d9 7043 pp16384 10416.0 | pp65536 9978.6 | tg conv 234.4
+--- q4-tensor: --gpu 0,1 --gpu-mode tensor 
+1 A exit 0 f3f0a0d9d9 20480 pp16384 11207.0 | pp65536 11444.3 | tg conv 335.0
+2 B exit 0 5fc1601a71 20480 pp16384 11244.8 | pp65536 11416.8 | tg conv 333.9
+3 B exit 0 5fc1601a71 20480 pp16384 11275.2 | pp65536 11448.2 | tg conv 335.2
+4 A exit 0 f3f0a0d9d9 20480 pp16384 11260.0 | pp65536 11436.4 | tg conv 333.6
+--- fn-peer: --gpu 0,1 --gpu-mode peer --adapt-swaps 0
+1 A exit 0 f3f0a0d9d9 9143 pp16384 2618.7 | pp65536 4055.6 | tg conv 89.7
+2 B exit 0 5fc1601a71 9143 pp16384 2783.5 | pp65536 4308.1 | tg conv 89.7
+3 B exit 0 5fc1601a71 9143 pp16384 2785.4 | pp65536 4310.1 | tg conv 89.6

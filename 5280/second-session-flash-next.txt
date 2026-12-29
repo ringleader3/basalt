@@ -1,0 +1,12 @@
+PR 5fc1601a713752c040b33480d17d73684b17699f main f3f0a0d9d9c66c4a6e4624ee295224ef11b15c42
+0, NVIDIA GeForce RTX 5060 Ti, 180.00 W, 3210 MHz, 15501 MHz
+1, NVIDIA GeForce RTX 5060 Ti, 180.00 W, 3210 MHz, 15501 MHz
+
+##### bench: ABBA, A = main, B = the PR 21:12:16
+--- fn-peer: --gpu 0,1 --gpu-mode peer --adapt-swaps 0
+1 A exit 0 f3f0a0d9d9 9152 pp16384 2622.8 | pp65536 4064.0 | tg conv 86.7
+2 B exit 0 5fc1601a71 9152 pp16384 2784.0 | pp65536 4316.2 | tg conv 87.0
+3 B exit 0 5fc1601a71 9152 pp16384 2787.2 | pp65536 4321.0 | tg conv 87.0
+4 A exit 0 f3f0a0d9d9 9152 pp16384 2620.8 | pp65536 4064.5 | tg conv 86.8
+
+##### done 21:17:34
