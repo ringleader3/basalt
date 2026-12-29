@@ -132,6 +132,31 @@ void warm_job(void* ctx, int j, int W, const std::atomic<bool>& stop) {
     // rows, so a read the doorbell cuts short has warmed the start of the computation
     if (c.blob == nullptr) return;
     uint64_t x = 0;
+    if (c.group_pool != nullptr) {
+        // the group's gate rows, up rows, then down rows: the order its batch reads them
+        using basalt::kernels::cpu::ExpertPool;
+        const int G = c.group_pool->groups(), g = c.group_pool->group_here();
+        int flo = 0, fhi = 0, dlo = 0, dhi = 0;
+        ExpertPool::group_rows(g, G, (int) c.fmt.n_ff, flo, fhi);
+        ExpertPool::group_rows(g, G, (int) c.fmt.n_embd, dlo, dhi);
+        const size_t off[3] = {(size_t) flo * c.fmt.gu_row, c.fmt.up_off + (size_t) flo * c.fmt.up_row, c.down_off + (size_t) dlo * c.fmt.d_row};
+        const size_t len[3] = {(size_t) (fhi - flo) * c.fmt.gu_row, (size_t) (fhi - flo) * c.fmt.up_row, (size_t) (dhi - dlo) * c.fmt.d_row};
+        constexpr size_t kChunk = 64u << 10;
+        for (;;) {
+            size_t i = (size_t) c.next[g].fetch_add(1, std::memory_order_relaxed);
+            int part = 0;
+            while (part < 3 && i >= (len[part] + kChunk - 1) / kChunk) i -= (len[part++] + kChunk - 1) / kChunk;
+            if (part == 3) break;
+            const uint8_t* p = c.blob + off[part] + i * kChunk;
+            const size_t n = std::min(kChunk, len[part] - i * kChunk);
+            for (size_t o = 0; o < n; o += 4096) {
+                if (stop.load(std::memory_order_relaxed)) return;
+                for (size_t q = o; q < std::min(n, o + 4096); q += 64) x += *(const volatile uint8_t*) (p + q);
+            }
+        }
+        if (x == 0x9e3779b97f4a7c15ull) c.sink.fetch_add(x, std::memory_order_relaxed);
+        return;
+    }
     for (int part = 0; part < 2; ++part) {
         const size_t r0 = part == 0 ? 0 : c.down_off, r1 = part == 0 ? c.down_off : c.bytes;
         const size_t per = ((r1 - r0 + (size_t) W - 1) / (size_t) W + 63) & ~(size_t) 63;

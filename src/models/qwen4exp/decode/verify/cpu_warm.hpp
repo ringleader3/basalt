@@ -6,6 +6,7 @@
 #include "basalt/kernels/cpu/expert.hpp"
 #include "basalt/models/qwen4exp/geometry.hpp"
 #include "basalt/kernels/cpu/pool.hpp"
+#include "basalt/kernels/cpu/native_expert.hpp"
 #include <atomic>
 #include <vector>
 
@@ -23,6 +24,10 @@ struct CpuWarm {
     int n_expert = 0, n_embd = 0, k = 0;
     size_t bytes = 0, down_off = 0;   ///< a blob's bytes, where its down rows start
     ExpertSource* src = nullptr;
+    // Test switch BASALT_TEST_POOL_GROUPS=2: a worker reads the rows its own L3 group computes, 64 KiB a claim.
+    basalt::kernels::cpu::ExpertPool* group_pool = nullptr;   ///< null: every worker reads an equal share of the blob
+    basalt::kernels::cpu::NativeFmt fmt;
+    alignas(64) std::atomic<int> next[basalt::kernels::cpu::ExpertPool::kMaxGroups] = {};
     // the job in flight
     int layer = 0, n_tok = 0;
     const uint8_t* xq = nullptr;                      ///< the ring's q8_1 rows, tokens back to back

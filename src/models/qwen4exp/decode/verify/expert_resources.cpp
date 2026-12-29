@@ -26,6 +26,7 @@
 #include "basalt/log.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -292,6 +293,13 @@ bool Verifier::dm_init(std::string& err) {
         w->bytes = lay.fmt[0].bytes;
         w->down_off = lay.fmt[0].down_off;
         w->logits.assign((size_t) kVerifyDmMaxRows * g.n_expert, 0.0f);
+        w->fmt = lay.fmt[0];
+        const char* v = std::getenv("BASALT_TEST_POOL_GROUPS");
+        if (v != nullptr && v[0] == '2' && warm_pool_->groups() > 1) {
+            w->group_pool = warm_pool_;
+            basalt::log::info("basalt verify", "test: each L3 group warms its own rows, gate row %zu, up at %zu, down at %zu row %zu, blob %zu",
+                              w->fmt.gu_row, w->fmt.up_off, w->fmt.down_off, w->fmt.d_row, w->bytes);
+        }
         d->warm = w;
     }
     std::string served;
