@@ -3,9 +3,15 @@
 #include "basalt/kernels/cpu/pool_balance.hpp"
 #include "basalt/log.hpp"
 
+#include <cstdlib>
+
 namespace basalt::kernels::cpu {
 
 bool ExpertPool::split_by_groups(const std::vector<std::vector<int>>& groups) {
+    if (const char* v = std::getenv("BASALT_TEST_POOL_GROUPS"); v != nullptr && v[0] == '0') {
+        basalt::log::info("basalt", "expert pool: test row groups off");
+        return false;
+    }
     const int G = (int) groups.size();
     if (G < 2 || G > kMaxGroups || n_ < G) return false;
     int max_cpu = 0;

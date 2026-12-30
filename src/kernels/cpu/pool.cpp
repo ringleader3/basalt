@@ -183,8 +183,8 @@ ExpertPool::ExpertPool(int n_workers, int low_workers, PoolAffinity affinity)
         for (size_t i = 0; i < plan.size() && i < threads_.size(); ++i)
             (void) basalt::platform::pin_thread_to_cpus(threads_[i], plan[i]);
     }
-    // Test switch: every model's pool cuts rows per L3 cache, as hy4flash's does.
-    if (std::getenv("BASALT_TEST_POOL_GROUPS") != nullptr) {
+    // Test switch: every model's pool cuts rows per L3 cache, as hy4flash's does. 0: no model's does.
+    if (const char* v = std::getenv("BASALT_TEST_POOL_GROUPS"); v != nullptr && v[0] != '0') {
         const bool on = split_by_groups(basalt::platform::cpu_l3_groups(/*respect_affinity=*/true));
         basalt::log::info("basalt", "expert pool: test row groups %s, %d groups, %d workers", on ? "on" : "refused", n_groups_, n_);
     }
